@@ -1,0 +1,82 @@
+# Gradle
+.gradle/
+build/
+gradle/wrapper/gradle-wrapper.jar
+.gradle/
+gradle.properties
+local.properties
+
+# Android Studio
+.idea/
+*.iml
+*.iws
+*.ipr
+*.log
+*.class
+*.dex
+
+# Gradle cache
+.gradle/
+**/build/
+
+# Local configuration file (sdk path, etc)
+local.properties
+
+# Android Emulator settings
+.android/
+
+# IDE specific files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Generated files
+bin/
+out/
+gen/
+.settings/
+.classpath
+.project
+
+# Android specific
+**/build/
+*.apk
+*.ap_
+*.dex
+*.class
+*.jar
+*.so
+
+# Kotlin/Java
+*.jks
+*.keystore
+/bin
+/out
+
+# Miscellaneous
+*.bak
+*.tmp
+.directory
+
+# Environment variables
+.env
+.env.local
+
+# Firebase
+google-services.json
+
+# Crashlytics properties
+com_crashlytics_export_strings.xml
+
+# External native build
+.cxx/
+.externalNativeBuild/
+
+# NDK
+ndk-build/
+
+# Robolectric
+robolectric.properties
