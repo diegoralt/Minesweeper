@@ -33,15 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.drkings.minesweeper.ui.theme.MinesweeperTheme
-import java.util.LinkedList
-import kotlin.collections.minus
-import kotlin.collections.plus
 
 private const val NUM_OF_ROWS = 20
 private const val NUM_OF_COLUMNS = 10
 private const val NUM_OF_POTHOLES = 10
 private const val FLAG = "F"
-private const val NOT_FLAG = ""
 
 class MainActivity : ComponentActivity() {
     private var rowsOfBoxes = arrayOf<Array<Box>>()
@@ -66,166 +62,139 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun reset() {
-        setUpBoxes()
-        setUpGrid()
+        setupBoxes()
+        setupGrid()
     }
 
-    private fun setUpBoxes() {
-        val list = LinkedList<Box>()
-        for (i in 0 until NUM_OF_ROWS * NUM_OF_COLUMNS) {
-            list.push(Box(i < NUM_OF_POTHOLES))
-        }
-        list.shuffle()
+    private fun setupBoxes() {
+        val boxes = (0 until NUM_OF_ROWS * NUM_OF_COLUMNS)
+            .map { Box(isPothole = it < NUM_OF_POTHOLES) }
+            .shuffled()
 
         rowsOfBoxes = arrayOf()
-        for (row in 0 until NUM_OF_ROWS) {
-            var colArray = arrayOf<Box>()
-            for (col in 0 until NUM_OF_COLUMNS) {
-                colArray += list.pop()
-            }
-            rowsOfBoxes += colArray
+        boxes.chunked(NUM_OF_COLUMNS).forEach { row ->
+            rowsOfBoxes += row.toTypedArray()
         }
     }
 
     @Composable
-    private fun setUpGrid() {
-        val clickedCells = remember { mutableStateOf(setOf<Pair<Int, Int>>()) }
-        val longClickedCells = remember { mutableStateOf(setOf<Pair<Int, Int>>()) }
+    private fun setupGrid() {
+        val clickedCells = remember { mutableStateOf(setOf<CellCoordinate>()) }
+        val flaggedCells = remember { mutableStateOf(setOf<CellCoordinate>()) }
         val isGameOver = remember { mutableStateOf(false) }
-        val isResetGame = remember { mutableStateOf(false) }
+        val isWin = remember { mutableStateOf(false) }
+        val shouldReset = remember { mutableStateOf(false) }
 
-        if (isResetGame.value) {
-            isResetGame.value = false
+        if (shouldReset.value) {
+            shouldReset.value = false
             clickedCells.value = setOf()
-            longClickedCells.value = setOf()
+            flaggedCells.value = setOf()
+            rowsOfBoxes = arrayOf()
             reset()
         } else {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                for (col in 0 until NUM_OF_COLUMNS) {
+                repeat(NUM_OF_COLUMNS) { col ->
                     Column(
                         Modifier
                             .fillMaxHeight()
                             .weight(1f)
                     ) {
-                        for (row in 0 until NUM_OF_ROWS) {
+                        repeat(NUM_OF_ROWS) { row ->
+                            val coordinate = CellCoordinate(row, col)
                             val box = rowsOfBoxes[row][col]
-                            val itemKey = Pair(row, col)
-                            val isClicked = itemKey in clickedCells.value
-                            val isLongClicked = itemKey in longClickedCells.value
+                            val isClicked = coordinate in clickedCells.value
+                            val isFlagged = coordinate in flaggedCells.value
 
-                            val onItemClick = {
-                                if (!isLongClicked) {
+                            val onCellClick = {
+                                if (!isFlagged && !isClicked) {
+                                    clickedCells.value += coordinate
                                     if (box.isPothole) {
                                         isGameOver.value = true
                                     } else {
-                                        clickedCells.value += Pair(row, col)
-                                        val adjacentPothole = searchAdjacentPothole(row, col)
-                                        box.text = adjacentPothole.first.toString()
+                                        val (adjacentPotholeCount, adjacentCells) = countAdjacentPotholes(
+                                            row,
+                                            col
+                                        )
+                                        box.text = adjacentPotholeCount.toString()
 
-                                        if (adjacentPothole.first == 0) {
-                                            clickedCells.value += adjacentPothole.second
-                                            openAdjacentBox(adjacentPothole.second)
+                                        if (adjacentPotholeCount == 0) {
+                                            val revealableCells =
+                                                adjacentCells.filterNot { it in flaggedCells.value }
+                                            clickedCells.value += revealableCells
+                                            revealAdjacentCells(revealableCells.toSet())
                                         }
                                     }
+                                    isWin.value = isAllCellsWithoutPotholes(clickedCells.value)
                                 }
                             }
 
-                            val onLongItemClick: () -> Unit = {
-                                box.text = if (isLongClicked) NOT_FLAG else FLAG
-                                if (isLongClicked) {
-                                    longClickedCells.value -= Pair(row, col)
+                            val onCellLongClick = {
+                                box.text = if (isFlagged) "" else FLAG
+                                flaggedCells.value = if (isFlagged) {
+                                    flaggedCells.value - coordinate
                                 } else {
-                                    longClickedCells.value += Pair(row, col)
+                                    flaggedCells.value + coordinate
                                 }
                             }
 
-                            boxItem(
-                                box,
-                                isClicked,
-                                onItemClick,
-                                onLongItemClick,
-                                Modifier.weight(1f)
+                            CellComponent(
+                                box = box,
+                                isClicked = isClicked,
+                                onCellClick = onCellClick,
+                                onCellLongClick = onCellLongClick,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
                 }
             }
 
-            if (isGameOver.value) {
-                gameOver {
+            val (title, message) = when {
+                isGameOver.value -> Pair("Game Over", "You ran over a pothole!")
+                isWin.value -> Pair("You Win", "You reveal all the cells without potholes!")
+                else -> Pair("", "")
+            }
+
+            if (title.isNotBlank()) {
+                GameOverDialog(title, message) {
                     isGameOver.value = false
-                    isResetGame.value = true
+                    isWin.value = false
+                    shouldReset.value = true
                 }
             }
         }
     }
 
     @Composable
-    private fun boxItem(
+    private fun CellComponent(
         box: Box,
         isClicked: Boolean,
-        onItemClick: () -> Unit,
-        onLongItemClick: () -> Unit,
+        onCellClick: () -> Unit,
+        onCellLongClick: () -> Unit,
         modifier: Modifier = Modifier
     ) {
-        val bgColor = getBackgroundColor(isClicked, box.isPothole)
+        val backgroundColor = when {
+            isClicked && box.isPothole -> Color.Red
+            isClicked -> Color.Gray
+            else -> Color.White
+        }
 
         Box(
             modifier
                 .fillMaxSize()
                 .border(BorderStroke(1.dp, Color.Black))
-                .background(bgColor)
-                .combinedClickable(onClick = onItemClick, onLongClick = onLongItemClick),
+                .background(backgroundColor)
+                .combinedClickable(onClick = onCellClick, onLongClick = onCellLongClick),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                box.text,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-
-    private fun getBackgroundColor(isClicked: Boolean, isPothole: Boolean): Color {
-        return when {
-            isClicked -> Color.Gray
-            isClicked && isPothole -> Color.Red
-            else -> Color.White
-        }
-    }
-
-    private fun searchAdjacentPothole(row: Int, col: Int): Pair<Int, Set<Pair<Int, Int>>> {
-        val rowFirst = maxOf(0, row - 1)
-        val rowLast = minOf(NUM_OF_ROWS, row + 2)
-        val colFirst = maxOf(0, col - 1)
-        val colLast = minOf(NUM_OF_COLUMNS, col + 2)
-        val adjacentList = mutableSetOf<Pair<Int, Int>>()
-        var adjacentPothole = 0
-
-        for (rowIndex in rowFirst until rowLast) {
-            for (colIndex in colFirst until colLast) {
-                if (rowIndex == row && colIndex == col) continue
-                if (rowsOfBoxes[rowIndex][colIndex].isPothole) adjacentPothole += 1
-                adjacentList += Pair(rowIndex, colIndex)
-            }
-        }
-
-        return Pair(adjacentPothole, adjacentList)
-    }
-
-    private fun openAdjacentBox(adjacentList: Set<Pair<Int, Int>>) {
-        adjacentList.forEach { pair ->
-            val box = rowsOfBoxes[pair.first][pair.second]
-            box.text = searchAdjacentPothole(pair.first, pair.second).first.toString()
-            rowsOfBoxes[pair.first][pair.second] = box
+            Text(box.text, textAlign = TextAlign.Center)
         }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun gameOver(updateGameOverState: () -> Unit) {
-        BasicAlertDialog(
-            onDismissRequest = updateGameOverState
-        ) {
+    private fun GameOverDialog(title: String, message: String, onReset: () -> Unit) {
+        BasicAlertDialog(onDismissRequest = onReset) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -235,22 +204,57 @@ class MainActivity : ComponentActivity() {
                     )
                     .padding(24.dp)
             ) {
-                Text("Game Over", style = MaterialTheme.typography.headlineSmall)
+                Text(title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(8.dp))
-                Text("You ran over a pothole!")
+                Text(message)
                 Spacer(Modifier.height(24.dp))
                 Button(
                     modifier = Modifier.align(Alignment.End),
-                    onClick = updateGameOverState
+                    onClick = onReset
                 ) {
                     Text("Reset")
                 }
             }
         }
     }
+
+    private fun countAdjacentPotholes(row: Int, col: Int): Pair<Int, Set<CellCoordinate>> {
+        val adjacentCells = getAdjacentCells(row, col)
+        val potholeCount = adjacentCells.count { (r, c) ->
+            rowsOfBoxes[r][c].isPothole
+        }
+        return potholeCount to adjacentCells
+    }
+
+    private fun getAdjacentCells(row: Int, col: Int): Set<CellCoordinate> {
+        val rowRange = (maxOf(0, row - 1)..minOf(NUM_OF_ROWS - 1, row + 1))
+        val colRange = (maxOf(0, col - 1)..minOf(NUM_OF_COLUMNS - 1, col + 1))
+
+        return buildSet {
+            for (r in rowRange) {
+                for (c in colRange) {
+                    if (r != row || c != col) {
+                        add(CellCoordinate(r, c))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun revealAdjacentCells(adjacentCells: Set<CellCoordinate>) {
+        adjacentCells.forEach { (row, col) ->
+            val box = rowsOfBoxes[row][col]
+            val (potholeCount, _) = countAdjacentPotholes(row, col)
+            box.text = potholeCount.toString()
+        }
+    }
+
+    private fun isAllCellsWithoutPotholes(coordinates: Set<CellCoordinate>): Boolean {
+        val cellWithoutPothole = (NUM_OF_ROWS * NUM_OF_COLUMNS) - NUM_OF_POTHOLES
+        return coordinates.size >= cellWithoutPothole
+    }
 }
 
-data class Box(
-    val isPothole: Boolean,
-    var text: String = ""
-)
+data class Box(val isPothole: Boolean, var text: String = "")
+
+data class CellCoordinate(val row: Int, val col: Int)
